@@ -56,6 +56,27 @@ public class AgentController {
         );
     }
 
+    @PutMapping("/{agentId}")
+    public AgentRegistrationResponse updateAgent(
+            @PathVariable UUID agentId,
+            @Valid @RequestBody AgentRegistrationRequest request) {
+
+        Agent updatedAgent = agentRegistryService.updateAgent(
+                agentId,
+                request.name(),
+                request.framework(),
+                request.description()
+        );
+
+        return convertToResponse(updatedAgent);
+    }
+
+    @DeleteMapping("/{agentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteAgent(@PathVariable UUID agentId) {
+        agentRegistryService.deleteAgent(agentId);
+    }
+
     private AgentRegistrationResponse convertToResponse(Agent agent) {
         return new AgentRegistrationResponse(
                 agent.getAgentId(),

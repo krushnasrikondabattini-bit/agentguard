@@ -1,6 +1,7 @@
 
 package com.agentguard.service;
 
+import com.agentguard.exception.AgentNotFoundException;
 import com.agentguard.model.Agent;
 import com.agentguard.repository.AgentRepository;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,26 @@ public class AgentRegistryService {
     public Agent getAgentById(UUID agentId) {
         return agentRepository.findById(agentId)
                 .orElseThrow(() ->
-                        new RuntimeException("Agent not found: " + agentId));
+                        new AgentNotFoundException(
+                                "Agent not found: " + agentId
+                        ));
+    }
+
+    public Agent updateAgent(
+            UUID agentId,
+            String name,
+            String framework,
+            String description) {
+
+        Agent existingAgent = getAgentById(agentId);
+
+        existingAgent.updateDetails(name, framework, description);
+
+        return agentRepository.save(existingAgent);
+    }
+
+    public void deleteAgent(UUID agentId) {
+        Agent existingAgent = getAgentById(agentId);
+        agentRepository.delete(existingAgent);
     }
 }

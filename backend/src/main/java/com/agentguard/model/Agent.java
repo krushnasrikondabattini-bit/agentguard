@@ -71,4 +71,11 @@ public class Agent {
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
+    
+    public void updateDetails(String name, String framework, String description) {
+        this.name = name;
+        this.framework = framework;
+        this.description = description;
+    }
+
 }
