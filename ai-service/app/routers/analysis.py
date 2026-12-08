@@ -5,7 +5,8 @@ from app.schemas.analysis import (
     InvestigationRequest,
     InvestigationResponse,
 )
-from app.services.investigator import analyze_incident
+
+from app.workflow.graph import investigation_graph
 
 
 router = APIRouter(
@@ -21,4 +22,15 @@ router = APIRouter(
 def investigate_incident(
     request: InvestigationRequest,
 ):
-    return analyze_incident(request)
+
+    initial_state = {
+        "request": request.model_dump()
+    }
+
+    # Execute the LangGraph investigation workflow
+
+    result = investigation_graph.invoke(initial_state)
+
+    # Return the final investigation report
+
+    return result["response"]

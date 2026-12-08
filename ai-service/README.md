@@ -2,32 +2,34 @@
 
 ## Overview
 
-The AgentGuard AI Investigation Service is a Python-based service responsible for analyzing AI agent execution failures.
+The AgentGuard AI Investigation Service analyzes AI agent execution failures and generates structured investigation reports.
 
-It is built using FastAPI and communicates through REST APIs.
-
-## Current Features
-
-- Health monitoring endpoint
-- Structured investigation input validation
-- Rule-based failure classification
-- Investigation findings
-- Diagnostic recommendations
-- Human review requirement
+It uses FastAPI for REST APIs and LangGraph to organize the investigation process into multiple stages.
 
 ## Technology Stack
 
 - Python
 - FastAPI
-- Uvicorn
+- LangGraph
 - Pydantic
+- Uvicorn
 
 ## API Endpoints
 
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/health` | Checks service health |
-| POST | `/api/v1/analysis/investigate` | Analyzes an incident |
+| POST | `/api/v1/analysis/investigate` | Investigates an incident |
+
+## LangGraph Investigation Workflow
+
+The investigation graph contains five nodes:
+
+1. Evidence Analysis
+2. Failure Classification
+3. Root-Cause Investigation
+4. Recommendation Generation
+5. Investigation Report Generation
 
 ## Current Failure Categories
 
@@ -37,19 +39,33 @@ It is built using FastAPI and communicates through REST APIs.
 - TOOL_OR_API_FAILURE
 - UNKNOWN
 
+## Current Capabilities
+
+- Structured incident input validation
+- Evidence and event inspection
+- Rule-based failure classification
+- Diagnostic findings
+- Investigation recommendations
+- Human review requirement
+- Multi-stage LangGraph execution
+
 ## Architecture
 
-The Java Spring Boot backend owns application data and incident management. The Python service receives investigation context and returns structured analysis.
+The Java Spring Boot backend remains the authoritative application backend.
+
+The Python service processes investigation context and returns structured findings to its caller.
 
 ## Development Status
 
-Version 0.1.0 – Initial investigation service with deterministic rule-based classification.
+Version 0.2.0 – Initial LangGraph-based investigation workflow.
+
+**Analysis limitation:** Current investigation nodes use deterministic rules and available incident information. They do not independently prove root causes or use an LLM.
 
 ## Future Enhancements
 
-- LangGraph investigation workflow
 - LLM-based evidence summarization
 - Similar incident retrieval
-- Root-cause analysis
+- Improved root-cause investigation
+- Multi-agent dependency impact analysis
 - Regression test generation
-- Integration with the Java backend
+- Java backend integration
