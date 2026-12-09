@@ -2,66 +2,243 @@
 from app.workflow.state import InvestigationState
 
 
-# NODE 1: Evidence Analysis
+# ============================================================
+# FAILURE SIGNALS
+# ============================================================
+
+FAILURE_SIGNALS = {
+
+    "PAYMENT_FAILURE": [
+        "payment",
+        "transaction",
+        "payment gateway",
+        "payment provider",
+    ],
+
+    "SERVICE_TIMEOUT": [
+        "timeout",
+        "timed out",
+        "response deadline",
+        "request deadline",
+    ],
+
+    "DATABASE_FAILURE": [
+        "database",
+        "postgres",
+        "postgresql",
+        "sql",
+        "database connection",
+    ],
+
+    "TOOL_OR_API_FAILURE": [
+        "api error",
+        "api failure",
+        "tool failure",
+        "tool call failed",
+        "integration failure",
+    ],
+}
+
+
+# ============================================================
+# NODE 1: EVIDENCE ANALYSIS
+# ============================================================
 
 def analyze_evidence(state: InvestigationState):
 
     request = state["request"]
 
-    events = request.get("events", [])
-    evidence = request.get("evidence", [])
+    events = request.get("events") or []
+    evidence = request.get("evidence") or []
 
     error_message = request.get("errorMessage") or ""
+    incident_description = request.get("incidentDescription") or ""
+
+    missing_evidence = []
+
+    if not error_message.strip():
+        missing_evidence.append("Error message")
+
+    if not events:
+        missing_evidence.append("Execution events")
+
+    if not evidence:
+        missing_evidence.append("Incident evidence")
+
+    available_sources = sum([
+        bool(error_message.strip()),
+        bool(incident_description.strip()),
+        bool(events),
+        bool(evidence),
+    ])
+
+    if available_sources >= 3:
+        evidence_quality = "GOOD"
+
+    elif available_sources >= 2:
+        evidence_quality = "PARTIAL"
+
+    else:
+        evidence_quality = "LIMITED"
 
     evidence_summary = (
-        f"Error information: {error_message}. "
+        f"Error message available: {bool(error_message.strip())}. "
         f"Number of execution events: {len(events)}. "
-        f"Number of evidence records: {len(evidence)}."
+        f"Number of evidence records: {len(evidence)}. "
+        f"Evidence quality: {evidence_quality}."
     )
 
     return {
-        "evidence_summary": evidence_summary
+        "evidence_summary": evidence_summary,
+        "evidence_quality": evidence_quality,
+        "missing_evidence": missing_evidence,
     }
 
 
-# NODE 2: Failure Classification
+# ============================================================
+# NODE 2: WEIGHTED FAILURE CLASSIFICATION
+# ============================================================
 
 def classify_failure(state: InvestigationState):
 
     request = state["request"]
 
-    combined_text = " ".join([
-        request.get("incidentTitle") or "",
-        request.get("incidentDescription") or "",
-        request.get("errorMessage") or "",
-        state.get("evidence_summary", ""),
-    ]).lower()
+    source_texts = {
 
-    if "payment" in combined_text:
-        category = "PAYMENT_FAILURE"
+        "incident_title": (
+            request.get("incidentTitle") or "",
+            2,
+        ),
 
-    elif "timeout" in combined_text or "timed out" in combined_text:
-        category = "SERVICE_TIMEOUT"
+        "incident_description": (
+            request.get("incidentDescription") or "",
+            1,
+        ),
 
-    elif (
-        "database" in combined_text
-        or "sql" in combined_text
-        or "postgres" in combined_text
-    ):
-        category = "DATABASE_FAILURE"
+        "error_message": (
+            request.get("errorMessage") or "",
+            4,
+        ),
+    }
 
-    elif "tool" in combined_text or "api" in combined_text:
-        category = "TOOL_OR_API_FAILURE"
+    events = request.get("events") or []
+    evidence = request.get("evidence") or []
+
+    # Add execution event information
+
+    for index, event in enumerate(events):
+
+        source_texts[f"execution_event_{index}"] = (
+            (event.get("eventName") or "")
+            + " "
+            + (event.get("eventDetails") or ""),
+            1,
+        )
+
+    # Add incident evidence information
+
+    for index, item in enumerate(evidence):
+
+        source_texts[f"incident_evidence_{index}"] = (
+            (item.get("title") or "")
+            + " "
+            + (item.get("details") or ""),
+            2,
+        )
+
+    # Initialize category scores
+
+    scores = {
+        category: 0
+        for category in FAILURE_SIGNALS
+    }
+
+    matched_signals = []
+
+    # Evaluate signals from every source
+
+    for category, signals in FAILURE_SIGNALS.items():
+
+        for source_name, (source_text, weight) in source_texts.items():
+
+            normalized_text = source_text.lower()
+
+            matches = [
+                signal
+                for signal in signals
+                if signal in normalized_text
+            ]
+
+            if matches:
+
+                # Award source weight only once per category
+                # within each evidence source.
+
+                scores[category] += weight
+
+                matched_signals.extend(
+                    f"{category}: '{signal}' in {source_name}"
+                    for signal in matches
+                )
+
+    # Rank categories by score
+
+    ranked_categories = sorted(
+        scores.items(),
+        key=lambda item: item[1],
+        reverse=True,
+    )
+
+    highest_category, highest_score = ranked_categories[0]
+
+    second_score = ranked_categories[1][1]
+
+    # Detect competing failure signals
+
+    conflicting_signals = (
+        highest_score > 0 and second_score > 0
+    )
+
+    score_difference = highest_score - second_score
+
+    # Avoid classification when evidence is weak
+    # or competing categories have similar scores.
+
+    if highest_score < 2 or score_difference <= 1:
+
+        failure_category = "UNKNOWN"
+        classification_strength = "LOW"
 
     else:
-        category = "UNKNOWN"
+
+        failure_category = highest_category
+
+        if highest_score >= 5:
+            classification_strength = "HIGH"
+
+        else:
+            classification_strength = "MODERATE"
+
+    # Keep only signals supporting the selected category.
+
+    selected_signals = [
+        signal
+        for signal in matched_signals
+        if signal.startswith(failure_category + ":")
+    ]
 
     return {
-        "failure_category": category
+        "failure_category": failure_category,
+        "classification_score": highest_score,
+        "classification_strength": classification_strength,
+        "matched_signals": selected_signals,
+        "conflicting_signals": conflicting_signals,
     }
 
 
-# NODE 3: Root-Cause Investigation
+# ============================================================
+# NODE 3: ROOT-CAUSE INVESTIGATION
+# ============================================================
 
 def investigate_root_cause(state: InvestigationState):
 
@@ -70,38 +247,46 @@ def investigate_root_cause(state: InvestigationState):
     explanations = {
 
         "PAYMENT_FAILURE": (
-            "The incident contains payment-related information. "
+            "Payment-related failure signals were identified. "
             "The actual transaction outcome and underlying cause "
-            "have not yet been independently verified."
+            "must be independently verified."
         ),
 
         "SERVICE_TIMEOUT": (
-            "The recorded information indicates a possible "
-            "service response timeout. Additional service logs "
-            "are needed to identify the underlying cause."
+            "Timeout-related signals were identified. "
+            "Additional service logs and response timings are "
+            "needed to establish the underlying cause."
         ),
 
         "DATABASE_FAILURE": (
-            "The incident contains database-related failure "
-            "information. Database logs and connectivity details "
-            "are needed to establish the underlying cause."
+            "Database-related failure signals were identified. "
+            "Database logs, connection details and query information "
+            "are needed for further investigation."
         ),
 
         "TOOL_OR_API_FAILURE": (
-            "The incident may involve a tool or API integration "
-            "failure. The relevant tool response and execution "
-            "logs require further inspection."
+            "Tool or API-related failure signals were identified. "
+            "The relevant tool response and execution logs "
+            "require further inspection."
         ),
 
         "UNKNOWN": (
-            "The available information is insufficient to "
-            "classify the incident confidently."
+            "The available evidence is insufficient or ambiguous. "
+            "Additional information is required before assigning "
+            "a failure category."
         ),
     }
 
+    explanation = explanations[category]
+
+    explanation += (
+        f" Classification strength: "
+        f"{state.get('classification_strength', 'LOW')}."
+    )
+
     finding = {
         "category": category,
-        "explanation": explanations[category],
+        "explanation": explanation,
     }
 
     return {
@@ -109,7 +294,9 @@ def investigate_root_cause(state: InvestigationState):
     }
 
 
-# NODE 4: Recommendation Generation
+# ============================================================
+# NODE 4: RECOMMENDATION GENERATION
+# ============================================================
 
 def generate_recommendations(state: InvestigationState):
 
@@ -118,42 +305,52 @@ def generate_recommendations(state: InvestigationState):
     recommendation_map = {
 
         "PAYMENT_FAILURE": [
-            "Verify the payment status with the payment provider "
-            "before considering any further transaction.",
+            "Verify the payment status with the payment provider.",
             "Check transaction identifiers and idempotency records.",
+            "Do not repeat an uncertain transaction until its status is verified.",
         ],
 
         "SERVICE_TIMEOUT": [
-            "Inspect service availability, response times, "
-            "and timeout configuration.",
-            "Review the relevant service logs and execution events.",
+            "Inspect service availability and response times.",
+            "Review timeout configuration and relevant service logs.",
+            "Check whether dependent services were available.",
         ],
 
         "DATABASE_FAILURE": [
-            "Inspect database connectivity, query errors, "
-            "and database service health.",
+            "Inspect database connectivity and service health.",
             "Review database logs and connection configuration.",
+            "Investigate recent query and database errors.",
         ],
 
         "TOOL_OR_API_FAILURE": [
-            "Inspect the affected tool call, API response, "
-            "and associated execution events.",
+            "Inspect the affected tool call and API response.",
+            "Review integration logs and execution events.",
         ],
 
         "UNKNOWN": [
-            "Collect additional logs, execution events, "
-            "and service responses before classifying the failure.",
+            "Collect additional execution logs and error information.",
+            "Inspect the incident timeline and affected components.",
+            "Gather further evidence before assigning a failure category.",
         ],
     }
 
     recommendations = recommendation_map[category].copy()
 
-    request = state["request"]
+    missing_evidence = state.get("missing_evidence", [])
 
-    if not request.get("events") and not request.get("evidence"):
+    if missing_evidence:
+
         recommendations.append(
-            "Collect execution events and incident evidence "
-            "to improve the investigation."
+            "Collect missing investigation information: "
+            + ", ".join(missing_evidence)
+            + "."
+        )
+
+    if state.get("conflicting_signals"):
+
+        recommendations.append(
+            "Investigate the competing failure signals before "
+            "confirming the primary failure category."
         )
 
     return {
@@ -161,18 +358,26 @@ def generate_recommendations(state: InvestigationState):
     }
 
 
-# NODE 5: Investigation Report
+# ============================================================
+# NODE 5: INVESTIGATION REPORT GENERATION
+# ============================================================
 
 def generate_investigation_report(state: InvestigationState):
 
     request = state["request"]
 
     response = {
+
         "incidentId": request["incidentId"],
+
         "analysisStatus": "COMPLETED",
+
         "failureCategory": state["failure_category"],
+
         "findings": state["findings"],
+
         "recommendations": state["recommendations"],
+
         "requiresHumanReview": True,
     }
 

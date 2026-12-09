@@ -1,37 +1,29 @@
-# AgentGuard AI Investigation Service
+## Advanced Investigation – Day 12
 
-## Overview
+### Evidence Quality Analysis
 
-The AgentGuard AI Investigation Service analyzes AI agent execution failures and generates structured investigation reports.
+The investigation service evaluates the availability of:
 
-It uses FastAPI for REST APIs and LangGraph to organize the investigation process into multiple stages.
+- Incident descriptions
+- Error messages
+- Execution events
+- Incident evidence
 
-## Technology Stack
+Evidence quality is classified as GOOD, PARTIAL or LIMITED.
 
-- Python
-- FastAPI
-- LangGraph
-- Pydantic
-- Uvicorn
+### Weighted Failure Classification
 
-## API Endpoints
+The classifier evaluates evidence from different sources using deterministic weights.
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/health` | Checks service health |
-| POST | `/api/v1/analysis/investigate` | Investigates an incident |
+| Evidence Source | Weight |
+|---|---:|
+| Incident title | 2 |
+| Incident description | 1 |
+| Error message | 4 |
+| Incident evidence | 2 |
+| Execution events | 1 |
 
-## LangGraph Investigation Workflow
-
-The investigation graph contains five nodes:
-
-1. Evidence Analysis
-2. Failure Classification
-3. Root-Cause Investigation
-4. Recommendation Generation
-5. Investigation Report Generation
-
-## Current Failure Categories
+### Failure Categories
 
 - PAYMENT_FAILURE
 - SERVICE_TIMEOUT
@@ -39,33 +31,38 @@ The investigation graph contains five nodes:
 - TOOL_OR_API_FAILURE
 - UNKNOWN
 
-## Current Capabilities
+### Classification Metadata
 
-- Structured incident input validation
-- Evidence and event inspection
-- Rule-based failure classification
-- Diagnostic findings
-- Investigation recommendations
+The workflow internally tracks:
+
+- Classification score
+- Classification strength
+- Matched signals
+- Conflicting signals
+- Missing evidence
+
+These heuristic indicators are not calibrated probabilities.
+
+### Investigation Improvements
+
+- Evidence availability assessment
+- Weighted failure classification
+- Conflicting signal detection
+- Preliminary diagnostic findings
+- Evidence-dependent recommendations
 - Human review requirement
-- Multi-stage LangGraph execution
 
-## Architecture
+### Testing
 
-The Java Spring Boot backend remains the authoritative application backend.
+The classification test suite covers six scenarios:
 
-The Python service processes investigation context and returns structured findings to its caller.
+1. Payment failure
+2. Database failure
+3. Service timeout
+4. Tool failure
+5. Unknown failure
+6. Conflicting signals
 
-## Development Status
+### Current Limitation
 
-Version 0.2.0 – Initial LangGraph-based investigation workflow.
-
-**Analysis limitation:** Current investigation nodes use deterministic rules and available incident information. They do not independently prove root causes or use an LLM.
-
-## Future Enhancements
-
-- LLM-based evidence summarization
-- Similar incident retrieval
-- Improved root-cause investigation
-- Multi-agent dependency impact analysis
-- Regression test generation
-- Java backend integration
+The classifier is deterministic and rule-based. It does not independently establish root causes or provide LLM-based reasoning.
