@@ -28,9 +28,7 @@ def investigate_incident(
     }
 
     # Execute the LangGraph investigation workflow
-
     result = investigation_graph.invoke(initial_state)
 
     # Return the final investigation report
-
     return result["response"]
